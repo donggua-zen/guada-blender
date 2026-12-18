@@ -8,30 +8,35 @@ const path = require('node:path');
 
 const GuadaBlenderPlugin = require('../index');
 
-function makeApi(dataDir, options = {}) {
+function makeCtx(dataDir, options = {}) {
   const calls = { tools: [], jobs: [] };
   const values = {
     blenderExecutable: process.execPath,
     analysisPythonExecutable: process.execPath,
     ...(options.values || {}),
   };
-  const api = {
+  const ctx = {
     calls,
-    getPluginDir: () => path.join(__dirname, '..'),
-    getDataDir: () => dataDir,
-    registerNls: () => {},
-    registerSlot: () => {},
-    registerSkill: () => {},
-    registerTool: (def) => calls.tools.push(def),
-    registerRpc: () => {},
-    getValue: async (key) => values[key],
-    setValue: async () => {},
-    startJob: (def, sessionId) => {
-      calls.jobs.push({ def, sessionId });
-      return `job-test-${calls.jobs.length}`;
+    plugin: { id: 'guada-blender', dir: path.join(__dirname, '..'), dataDir },
+    config: {
+      getValue: async (key) => values[key],
+      setValue: async () => undefined,
+    },
+    nls: { register: () => {} },
+    slots: { register: () => {} },
+    skills: { register: () => {} },
+    tools: { register: (def) => calls.tools.push(def) },
+    rpc: { register: () => {} },
+    jobs: {
+      startJob: (def, sessionId) => {
+        calls.jobs.push({ def, sessionId });
+        return `job-test-${calls.jobs.length}`;
+      },
+      get: () => undefined,
+      cancel: () => true,
     },
   };
-  return api;
+  return ctx;
 }
 
 function setup() {
@@ -59,9 +64,9 @@ test('render_frames registers a background job when run_in_background is set', a
   const ctx = setup();
   try {
     const plugin = new GuadaBlenderPlugin();
-    const api = makeApi(ctx.dataDir);
-    await plugin.onLoad(api);
-    const tool = api.calls.tools.find((t) => t.name === 'blender_render_frames');
+    const pluginCtx = makeCtx(ctx.dataDir);
+    await plugin.apply(pluginCtx);
+    const tool = pluginCtx.calls.tools.find((t) => t.name === 'blender_render_frames');
 
     const result = await tool.execute(
       {
@@ -80,15 +85,15 @@ test('render_frames registers a background job when run_in_background is set', a
     const data = JSON.parse(result.content);
     assert.match(data.jobId, /^job-test-/);
     assert.ok(data.logFilePath);
-    assert.equal(api.calls.jobs.length, 1);
-    assert.equal(api.calls.jobs[0].sessionId, 's-1');
-    assert.equal(api.calls.jobs[0].def.notify, true);
-    assert.equal(typeof api.calls.jobs[0].def.read, 'function');
-    assert.equal(typeof api.calls.jobs[0].def.cancel, 'function');
+    assert.equal(pluginCtx.calls.jobs.length, 1);
+    assert.equal(pluginCtx.calls.jobs[0].sessionId, 's-1');
+    assert.equal(pluginCtx.calls.jobs[0].def.notify, true);
+    assert.equal(typeof pluginCtx.calls.jobs[0].def.read, 'function');
+    assert.equal(typeof pluginCtx.calls.jobs[0].def.cancel, 'function');
 
     // 清理后台进程，并等它真正结束（否则临时目录被删会导致日志写入报错）
-    api.calls.jobs[0].def.cancel();
-    await api.calls.jobs[0].def.done;
+    pluginCtx.calls.jobs[0].def.cancel();
+    await pluginCtx.calls.jobs[0].def.done;
   } finally {
     teardown(ctx);
   }
@@ -98,9 +103,9 @@ test('background mode requires a session id', async () => {
   const ctx = setup();
   try {
     const plugin = new GuadaBlenderPlugin();
-    const api = makeApi(ctx.dataDir);
-    await plugin.onLoad(api);
-    const tool = api.calls.tools.find((t) => t.name === 'blender_render_frames');
+    const pluginCtx = makeCtx(ctx.dataDir);
+    await plugin.apply(pluginCtx);
+    const tool = pluginCtx.calls.tools.find((t) => t.name === 'blender_render_frames');
 
     await assert.rejects(
       () =>

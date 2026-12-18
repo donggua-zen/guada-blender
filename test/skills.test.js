@@ -11,19 +11,21 @@ const GuadaBlenderPlugin = require('../index');
 const PLUGIN_DIR = path.join(__dirname, '..');
 const MODULES_DIR = path.join(PLUGIN_DIR, 'skills', 'create-3d-model', 'references', 'modules');
 
-function makeApi(dataDir) {
+function makeCtx(dataDir) {
   const calls = { skills: [] };
   return {
     calls,
-    getPluginDir: () => PLUGIN_DIR,
-    getDataDir: () => dataDir,
-    registerNls: () => {},
-    registerSlot: () => {},
-    registerSkill: (def) => calls.skills.push(def),
-    registerTool: () => {},
-    registerRpc: () => {},
-    getValue: async () => undefined,
-    setValue: async () => {},
+    plugin: { id: 'guada-blender', dir: PLUGIN_DIR, dataDir },
+    config: {
+      getValue: async () => undefined,
+      setValue: async () => undefined,
+    },
+    nls: { register: () => {} },
+    slots: { register: () => {} },
+    skills: { register: (def) => calls.skills.push(def) },
+    tools: { register: () => {} },
+    rpc: { register: () => {} },
+    jobs: { startJob: () => 'job-test-1', get: () => undefined, cancel: () => true },
   };
 }
 
@@ -31,11 +33,11 @@ test('registers orchestration + 29 module skills', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guada-blender-skills-'));
   try {
     const plugin = new GuadaBlenderPlugin();
-    const api = makeApi(dataDir);
-    await plugin.onLoad(api);
+    const ctx = makeCtx(dataDir);
+    await plugin.apply(ctx);
 
-    assert.equal(api.calls.skills.length, 30);
-    const names = api.calls.skills.map((s) => s.name).sort();
+    assert.equal(ctx.calls.skills.length, 30);
+    const names = ctx.calls.skills.map((s) => s.name).sort();
     assert.equal(names[0], 'animation-quality-gate');
     assert.ok(names.includes('create-3d-model'));
     assert.ok(names.includes('blender-modeling'));

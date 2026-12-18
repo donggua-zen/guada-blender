@@ -8,7 +8,7 @@
  *   blender_python / blender_preview / blender_render / blender_export
  *
  * 约束：
- * - 零依赖 CommonJS；只使用 onLoad(api) 的公开 PluginApi；
+ * - 零依赖 CommonJS；只使用 v6 `apply(ctx)` 的公开 PluginContext；
  * - 不修改宿主源码；所有路径在插件侧做 workspace 守卫；
  * - 每次调用启动独立 Blender 后台进程，不开放控制端口。
  */
@@ -114,34 +114,33 @@ class GuadaBlenderPlugin {
       author: 'donggua-zen',
       category: 'user',
       icon: 'assets/icon.svg',
+      apiVersion: 6,
     };
-    this.api = null;
+    this.ctx = null;
     this.dataDir = null;
     this.pluginDir = null;
     this.cachedVersion = null;
   }
 
-  async onLoad(api) {
-    this.api = api;
-    this.pluginDir = typeof api.getPluginDir === 'function' ? api.getPluginDir() : path.dirname(__filename);
-    try {
-      this.dataDir = typeof api.getDataDir === 'function' ? api.getDataDir() : path.join(os.tmpdir(), PLUGIN_ID);
-    } catch {
-      this.dataDir = path.join(os.tmpdir(), PLUGIN_ID);
-    }
+  async apply(ctx) {
+    this.ctx = ctx;
+    this.pluginDir = (ctx.plugin && ctx.plugin.dir) || path.dirname(__filename);
+    this.dataDir =
+      (ctx.plugin && ctx.plugin.dataDir) ||
+      path.join(os.tmpdir(), PLUGIN_ID);
     fs.mkdirSync(this.dataDir, { recursive: true });
 
-    this.registerNls(api);
-    this.registerSlot(api);
-    this.registerSkill(api);
-    this.registerTools(api);
-    this.registerRpc(api);
+    this.registerNls(ctx);
+    this.registerSlot(ctx);
+    this.registerSkill(ctx);
+    this.registerTools(ctx);
+    this.registerRpc(ctx);
   }
 
-  async onStart() {
+  async onStart(ctx) {
     // 预热版本探测（失败不阻塞启用）
     try {
-      const config = await getConfig(this.api);
+      const config = await getConfig((this.ctx && this.ctx.config) || (ctx && ctx.config));
       const { executable } = resolveExecutable(config);
       this.cachedVersion = await getVersion(executable, { timeoutMs: 15000 });
     } catch {
@@ -155,15 +154,15 @@ class GuadaBlenderPlugin {
 
   // ── 注册 ──
 
-  registerNls(api) {
-    if (typeof api.registerNls !== 'function') return;
-    api.registerNls('zh', NLS_ZH);
-    api.registerNls('en', NLS_EN);
+  registerNls(ctx) {
+    if (!ctx || !ctx.nls || typeof ctx.nls.register !== 'function') return;
+    ctx.nls.register('zh', NLS_ZH);
+    ctx.nls.register('en', NLS_EN);
   }
 
-  registerSlot(api) {
-    if (typeof api.registerSlot !== 'function') return;
-    api.registerSlot({
+  registerSlot(ctx) {
+    if (!ctx || !ctx.slots || typeof ctx.slots.register !== 'function') return;
+    ctx.slots.register({
       name: 'settings',
       component: 'SettingsPage',
       mode: 'list',
@@ -172,8 +171,8 @@ class GuadaBlenderPlugin {
     });
   }
 
-  registerSkill(api) {
-    if (typeof api.registerSkill !== 'function') return;
+  registerSkill(ctx) {
+    if (!ctx || !ctx.skills || typeof ctx.skills.register !== 'function') return;
     const skillRoot = path.join(this.pluginDir, 'skills');
     if (!fs.existsSync(skillRoot)) return;
 
@@ -198,7 +197,7 @@ class GuadaBlenderPlugin {
         const name = (/^name:\s*(.+)$/mu.exec(match[1]) || [])[1];
         const description = (/^description:\s*(.+)$/mu.exec(match[1]) || [])[1];
         if (!name || !description) continue;
-        api.registerSkill({
+        ctx.skills.register({
           name: name.trim(),
           description: description.trim(),
           content: match[2].trim(),
@@ -219,35 +218,37 @@ class GuadaBlenderPlugin {
 
   // ── 工具 ──
 
-  registerTools(api) {
-    api.registerTool(this.toolStatus());
-    api.registerTool(this.toolSceneInfo());
-    api.registerTool(this.toolRunScript());
-    api.registerTool(this.toolImport());
-    api.registerTool(this.toolPython());
-    api.registerTool(this.toolPreview());
-    api.registerTool(this.toolRender());
-    api.registerTool(this.toolRenderFrames());
-    api.registerTool(this.toolExport());
-    api.registerTool(this.toolValidateScene());
-    api.registerTool(this.toolValidateExport());
-    api.registerTool(this.toolHelperCatalog());
-    api.registerTool(this.toolHelperRun());
+  registerTools(ctx) {
+    if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return;
+    ctx.tools.register(this.toolStatus());
+    ctx.tools.register(this.toolSceneInfo());
+    ctx.tools.register(this.toolRunScript());
+    ctx.tools.register(this.toolImport());
+    ctx.tools.register(this.toolPython());
+    ctx.tools.register(this.toolPreview());
+    ctx.tools.register(this.toolRender());
+    ctx.tools.register(this.toolRenderFrames());
+    ctx.tools.register(this.toolExport());
+    ctx.tools.register(this.toolValidateScene());
+    ctx.tools.register(this.toolValidateExport());
+    ctx.tools.register(this.toolHelperCatalog());
+    ctx.tools.register(this.toolHelperRun());
   }
 
   async prepare(ctx) {
-    const config = await getConfig(this.api);
+    const config = await getConfig(this.ctx.config);
     const { executable, source } = resolveExecutable(config);
     return { config, executable, source, workspace: workspaceOf(ctx && ctx.session) };
   }
 
   /**
    * 后台执行一个 Blender 进程，登记为宿主 job。
-   * 返回 { jobId, logFilePath }；调用方用 job_read / job_stop 管理。
+   * 返回 { jobId, logFilePath }；调用方用 work_read / work_stop 管理。
    */
   startBlenderJob(options) {
     const { executable, args, config, workspace, label, signal, sessionId } = options;
-    if (!this.api || typeof this.api.startJob !== 'function') {
+    const jobs = this.ctx && this.ctx.jobs;
+    if (!jobs || typeof jobs.startJob !== 'function') {
       throw new Error('background jobs are not supported by this host');
     }
     // 先校验会话，避免"进程已起、job 没登记"的孤儿
@@ -267,7 +268,7 @@ class GuadaBlenderPlugin {
       timeoutMs: config.timeoutMs,
       signal,
     });
-    const jobId = this.api.startJob(
+    const jobId = jobs.startJob(
       {
         label,
         logFilePath,
@@ -324,7 +325,7 @@ class GuadaBlenderPlugin {
         let executable = '';
         let source = '';
         try {
-          config = await getConfig(this.api);
+          config = await getConfig(this.ctx.config);
           const resolved = resolveExecutable(config);
           executable = resolved.executable;
           source = resolved.source;
@@ -682,7 +683,7 @@ class GuadaBlenderPlugin {
         run_in_background: {
           type: 'boolean',
           required: false,
-          description: '后台执行并返回 jobId（用 job_read/job_stop 管理），默认 false',
+          description: '后台执行并返回 jobId（用 work_read/work_stop 管理），默认 false',
         },
       },
       dangerLevel: 'normal',
@@ -731,7 +732,7 @@ class GuadaBlenderPlugin {
               jobId,
               logFilePath,
               outputPath: output,
-              note: 'running in background; use job_read to follow progress',
+              note: 'running in background; use work_read to follow progress',
             }),
           };
         }
@@ -775,7 +776,7 @@ class GuadaBlenderPlugin {
         run_in_background: {
           type: 'boolean',
           required: false,
-          description: '后台执行并返回 jobId（用 job_read/job_stop 管理），默认 false',
+          description: '后台执行并返回 jobId（用 work_read/work_stop 管理），默认 false',
         },
       },
       dangerLevel: 'normal',
@@ -846,7 +847,7 @@ class GuadaBlenderPlugin {
               logFilePath,
               outputDir: outDir,
               frames,
-              note: 'running in background; use job_read with the job id to follow progress, job_stop to cancel',
+              note: 'running in background; use work_read with the job id to follow progress, work_stop to cancel',
             }),
           };
         }
@@ -1170,7 +1171,7 @@ class GuadaBlenderPlugin {
         run_in_background: {
           type: 'boolean',
           required: false,
-          description: '后台执行并返回 jobId（用 job_read/job_stop 管理），默认 false',
+          description: '后台执行并返回 jobId（用 work_read/work_stop 管理），默认 false',
         },
       },
       dangerLevel: 'normal',
@@ -1261,7 +1262,7 @@ class GuadaBlenderPlugin {
               jobId,
               logFilePath,
               helper: helper.name,
-              note: 'running in background; use job_read to follow progress',
+              note: 'running in background; use work_read to follow progress',
             }),
           };
         }
@@ -1286,11 +1287,12 @@ class GuadaBlenderPlugin {
 
   // ── 设置页 RPC ──
 
-  registerRpc(api) {
-    if (typeof api.registerRpc !== 'function') return;
-    api.registerRpc({
+  registerRpc(ctx) {
+    if (!ctx || !ctx.rpc || typeof ctx.rpc.register !== 'function') return;
+    const configApi = ctx.config;
+    ctx.rpc.register({
       get_status: async () => {
-        const config = await getConfig(api);
+        const config = await getConfig(configApi);
         let executable = '';
         let source = '';
         let error = '';
@@ -1327,11 +1329,11 @@ class GuadaBlenderPlugin {
       },
       detect: () => ({ detected: detectBlender(), platform: process.platform }),
       save_config: async (args) => {
-        await saveConfig(api, args || {});
-        return { ok: true, config: await getConfig(api) };
+        await saveConfig(configApi, args || {});
+        return { ok: true, config: await getConfig(configApi) };
       },
       test: async (args) => {
-        const config = { ...(await getConfig(api)), ...(args || {}) };
+        const config = { ...(await getConfig(configApi)), ...(args || {}) };
         try {
           const { executable, source } = resolveExecutable(config);
           const version = await getVersion(executable, { timeoutMs: 15000 });
@@ -1341,7 +1343,7 @@ class GuadaBlenderPlugin {
         }
       },
       test_python: async (args) => {
-        const config = { ...(await getConfig(api)), ...(args || {}) };
+        const config = { ...(await getConfig(configApi)), ...(args || {}) };
         try {
           const { executable } = resolveExecutable(config);
           const analysis = await detectAndProbe({

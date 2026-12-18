@@ -7,7 +7,7 @@
   "category": "user",
   "icon": "assets/icon.svg",
   "main": "index.js",
-  "apiVersion": 2,
+  "apiVersion": 6,
   "permissions": ["fs", "shell"],
   "entries": {
     "backend": "index.js",

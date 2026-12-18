@@ -32,33 +32,40 @@ const BLENDER = process.env.E2E_BLENDER ||
 const PYTHON = process.env.E2E_PYTHON ||
   'C:/Users/22071/AppData/Local/Programs/Python/Python313/python.exe';
 
-function makeApi(dataDir) {
+function makeCtx(dataDir) {
   const tools = {};
   return {
     tools,
-    getPluginDir: () => root,
-    getDataDir: () => dataDir,
-    registerNls: () => {},
-    registerSlot: () => {},
-    registerSkill: () => {},
-    registerTool: (def) => { tools[def.name] = def; },
-    registerRpc: () => {},
-    getValue: async (key) =>
-      ({
-        blenderExecutable: BLENDER,
-        analysisPythonExecutable: PYTHON,
-      })[key],
-    setValue: async () => {},
+    plugin: { id: 'guada-blender', dir: root, dataDir },
+    config: {
+      getValue: async (key) =>
+        ({
+          blenderExecutable: BLENDER,
+          analysisPythonExecutable: PYTHON,
+        })[key],
+      setValue: async () => {},
+    },
+    nls: { register: () => {} },
+    slots: { register: () => {} },
+    skills: { register: () => {} },
+    rpc: { register: () => {} },
+    jobs: {
+      startJob: () => {
+        throw new Error('background jobs are not used in this E2E script');
+      },
+      get: () => undefined,
+      cancel: () => true,
+    },
   };
 }
 
 async function main() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guada-e2e-'));
-  const api = makeApi(dataDir);
+  const pluginCtx = makeCtx(dataDir);
   const plugin = new Plugin();
-  await plugin.onLoad(api);
-  const ctx = { session: { workspacePath: WORKSPACE, sessionId: 'e2e-session' } };
-  const run = (name, args) => api.tools[name].execute(args, ctx, undefined);
+  await plugin.apply(pluginCtx);
+  const tool = { session: { workspacePath: WORKSPACE, sessionId: 'e2e-session' } };
+  const run = (name, args) => pluginCtx.tools[name].execute(args, tool, undefined);
 
   const steps = [];
   const record = async (step, fn) => {

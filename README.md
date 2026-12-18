@@ -38,8 +38,8 @@ GuaDa 的**三方插件**：把 Blender 3D 建模、场景检查、预览、渲�
 ### 后台执行
 
 `blender_render` / `blender_render_frames` / `blender_helper_run` 支持 `run_in_background: true`：
-返回 `jobId` 与 `logFilePath`，用宿主的 `job_read` / `job_list` / `job_stop` 轮询与取消。
-（宿主的 `PluginApi.startJob` 按 shell 语义登记：字节日志 + 默认完成通知。）
+返回 `jobId` 与 `logFilePath`，用宿主的 `work_read` / `work_list` / `work_stop` 轮询与取消。
+（宿主的 `ctx.jobs.startJob` 接入 WorkRegistry：字节日志 + 默认完成通知。）
 
 ### 通用配置页
 
@@ -59,7 +59,7 @@ node scripts/e2e-character.mjs
 开发期（本地目录）：
 
 ```
-local:D:/AI/work/guada-blender
+local:D:/AI/guada_plugins/guada-blender
 ```
 
 发布后：
@@ -72,7 +72,7 @@ github:donggua-zen/guada-blender#main
 
 ## 依赖
 
-- GuaDa（PluginApi v2）
+- GuaDa（PluginApi v6）
 - Blender 4.x/5.x（本机验证 4.5）
 - **可选**：Python 3.10+（numpy / opencv / Pillow）用于 helper；不安装则 helper 标记 unavailable，不影响建模/渲染工具。
 
