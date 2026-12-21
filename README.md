@@ -1,6 +1,6 @@
 # GuaDa Blender
 
-GuaDa 的**三方插件**：把 Blender 3D 建模、场景检查、预览、渲染与导出接进 GuaDa。
+把 Blender 3D 建模、场景检查、预览、渲染与导出接进 GuaDa。
 
 > 参考 `CheshireJCat/blender`（dsh-blender）的能力形态，当前实现 **13 个工具 + 30 个技能（1 编排 + 29 领域模块）+ 17 个确定性 helper**（Phase 5）。
 > 不依赖 BlenderMCP、不开放控制端口：每次操作启动独立的 `blender --background` 进程。

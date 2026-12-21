@@ -1,8 +1,8 @@
 {
   "id": "guada-blender",
   "name": "GuaDa Blender",
-  "version": "0.5.0",
-  "description": "Blender 3D 建模、场景检查、预览、渲染与导出工具（三方插件）",
+  "version": "0.5.1",
+  "description": "Blender 3D 建模、场景检查、预览、渲染与导出工具",
   "author": "donggua-zen",
   "category": "user",
   "icon": "assets/icon.svg",
